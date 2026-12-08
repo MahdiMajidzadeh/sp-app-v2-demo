@@ -41,7 +41,7 @@ const P = {
   box:'<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
   doc:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/>',
 };
-const ic = (n, s) => `<svg viewBox="0 0 24 24"${s?` style="width:${s}px;height:${s}px"`:''}>${P[n]||''}</svg>`;
+const ic = (n, s) => `<svg aria-hidden="true" viewBox="0 0 24 24"${s?` style="width:${s}px;height:${s}px"`:''}>${P[n]||''}</svg>`;
 
 /* Persian digits & money */
 const fa = s => String(s).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
@@ -62,13 +62,21 @@ const STORES = [
   {n:'دیوار',c:'#a62626',l:'د',d:'تا ۱۲ قسط'},
   {n:'تکنولایف',c:'#2d6cdf',l:'ت',d:'تا ۱۸ قسط'},
 ];
-const OFFERS = [
-  {n:'هدفون بی‌سیم',s:'دیجی‌کالا',p:3490000,g:'#2d6cdf,#6a47d6',i:'phone'},
-  {n:'کفش ورزشی',s:'مد و پوشاک',p:2150000,g:'#d6247f,#f5a300',i:'shirt'},
-  {n:'بلیط تهران–مشهد',s:'علی‌بابا',p:4800000,g:'#0099d6,#12b76a',i:'plane'},
-  {n:'جاروبرقی هوشمند',s:'لوازم خانگی',p:12900000,g:'#e07b00,#d6314f',i:'home'},
+const CATALOG = [
+  {id:'galaxy', n:'گوشی سامسونگ گلکسی A55', p:21900000, d:12, category:'digital', label:'موبایل', store:0},
+  {id:'headphones', n:'هدفون بی‌سیم بلوتوثی', p:1890000, d:30, category:'digital', label:'هدفون و هندزفری', store:4},
+  {id:'laptop', n:'لپ‌تاپ ایسوس ۱۵ اینچ', p:48500000, d:8, category:'digital', label:'لپ‌تاپ', store:4},
+  {id:'sneaker', n:'کفش ورزشی مردانه', p:2150000, d:25, category:'fashion', label:'کفش', store:0},
+  {id:'watch', n:'ساعت هوشمند', p:5400000, d:15, category:'digital', label:'ساعت هوشمند', store:4},
+  {id:'vacuum', n:'جاروبرقی رباتیک', p:12900000, category:'home', label:'جاروبرقی', store:0},
+  {id:'sofa', n:'مبل راحتی سه نفره', p:18700000, d:10, category:'furn', label:'مبل و صندلی', store:3},
+  {id:'books', n:'مجموعه کتاب داستان', p:480000, category:'book', label:'کتاب', store:0},
+  {id:'bricks', n:'ست لگو کودک', p:1350000, d:20, category:'kids', label:'اسباب‌بازی', store:0},
+  {id:'skincare', n:'پک مراقبت پوست', p:2750000, d:18, category:'health', label:'مراقبت پوست', store:0},
+  {id:'travel', n:'بلیط تهران–مشهد', p:4800000, category:'travel', label:'بلیط هواپیما', store:2},
 ];
-
+const DEALS = CATALOG.slice(0, 5);
+const SHOP_CATEGORIES = ['digital', 'fashion', 'home', 'travel', 'health', 'kids', 'furn'];
 
 /* Category tree per tab: n=name, i=icon, c=[bg,fg], s=subcategories */
 const CD={
@@ -95,86 +103,124 @@ const CATTREE={
 let catTab='all',catMain=0;
 
 /* helpers */
+const escapeText = str => String(str).replace(/[&<>"']/g,char => ({
+  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+})[char]);
 const link = (title) => `#/p/${encodeURIComponent(title)}`;
 const appbar = (title, {back=false, actions=''}={}) => `
   <header class="appbar">
-    ${back?`<button class="icon-btn" onclick="history.back()" aria-label="بازگشت">${ic('right')}</button>`:''}
-    <h1>${title}</h1>${actions}
+    ${back?`<button class="icon-btn" data-back aria-label="بازگشت">${ic('right')}</button>`:''}
+    <h1 tabindex="-1">${escapeText(title)}</h1>${actions}
   </header>`;
 const item = (icon, title, sub, to, extra='') => `
   <a class="item" href="${to}"><span class="ic">${ic(icon)}</span>
     <span class="t"><b>${title}</b>${sub?`<small>${sub}</small>`:''}</span>${extra}<span class="chev">${ic('left')}</span></a>`;
 const logo = (o) => `<div class="logo" style="background:${o.c}">${o.l}</div>`;
 
+const searchForm = (kind = 'search', placeholder = 'جستجوی کالا، دسته یا فروشگاه') => `
+  <form class="search-form" role="search" data-search="${kind}">
+    <button aria-label="جستجو">${ic('search',20)}</button>
+    <input type="search" name="q" aria-label="${placeholder}" placeholder="${placeholder}" autocomplete="off">
+  </form>`;
+
+const sectionHead = (title, href, action = 'مشاهده همه') => `
+  <div class="sec-h"><h2>${title}</h2>${href ? `<a href="${href}">${action} ${ic('left',16)}</a>` : ''}</div>`;
+
+const productImage = (p, eager = false) => `<img src="assets/${p.id}.webp" alt="" width="360" height="360" ${eager ? '' : 'loading="lazy"'}>`;
+const installment = p => money(Math.ceil(p.p / 4));
+function productCard(p, eager = false){
+  return `<a class="prod" href="#/product/${p.id}">
+    <div class="pimg">${productImage(p,eager)}${p.d ? `<span class="disc">${fa(p.d)}٪</span>` : ''}</div>
+    <div class="prod-info">
+      <small>${STORES[p.store].n}</small>
+      <h3>${p.n}</h3>
+      <div class="pp"><b>${money(p.p)}</b> <span>تومان</span></div>
+      <div class="pi">${ic('card',15)} هر قسط ${installment(p)} تومان</div>
+    </div>
+  </a>`;
+}
+
+function categoryShortcuts(){
+  return `<div class="shorts">${SHOP_CATEGORIES.map(key => `
+    <a href="#/browse/${key}"><span style="--tile:${CD[key].c[0]};--tile-ink:${CD[key].c[1]}">${ic(CD[key].i,24)}</span>${CD[key].n}</a>
+  `).join('')}<a href="#/categories"><span>${ic('grid',24)}</span>همه دسته‌ها</a></div>`;
+}
+
+function catalogPage(title, products, showSearch = false){
+  return `<div class="page catalog-page">
+    ${appbar(title,{back:true})}
+    ${showSearch ? searchForm() : ''}
+    ${products.length ? `<div class="pgrid">${products.map(p => productCard(p)).join('')}</div>` : `
+      <div class="empty"><span class="ic">${ic('search',28)}</span><b>کالایی پیدا نشد</b>
+      <a class="text-link" href="#/browse/all">دیدن همه کالاها ${ic('left',16)}</a></div>`}
+  </div>`;
+}
+
 /* Pages */
 const pages = {
   home(){
-    const prod=(p)=>`<a class="card prod" href="${link(p.n)}">
-        <div class="pimg" style="background:linear-gradient(135deg,${p.g})">${ic(p.i)}${p.d?`<span class="disc">${fa(p.d)}٪</span>`:''}</div>
-        <div class="pn">${p.n}</div>
-        <div class="pp">${p.d?`<s>${money(Math.round(p.p/(1-p.d/100)/1000)*1000)}</s>`:''}<b>${money(p.p)}</b><small>تومان</small></div>
-        <div class="pi">${ic('card',13)} قسطی از ${money(Math.round(p.p/4/1000)*1000)}</div>
-      </a>`;
-    const slides=[
-      ['جشنواره زمستانه','تا ۴۰٪ تخفیف + ۴ قسط بدون کارمزد','#0099d6,#5a3fd1','gift'],
-      ['موبایل و لپ‌تاپ','قسطی بخر، ماه بعد شروع کن پرداخت','#ef394e,#f79009','phone'],
-      ['سفر بدون نگرانی','بلیط و هتل با اعتبار اسنپ‌پی','#12b76a,#0099d6','plane'],
-    ];
-    const short=[['مد','shirt'],['دیجیتال','laptop'],['خانه','sofa'],['رستوران','food'],['سفر','plane'],['سلامت','heartpulse'],['کودک','baby'],['همه','grid']];
-    const P1=[
-      {n:'گوشی موبایل سامسونگ A55',p:21900000,d:12,g:'#2d6cdf,#6a47d6',i:'phone'},
-      {n:'هدفون بی‌سیم بلوتوثی',p:1890000,d:30,g:'#6a47d6,#d6247f',i:'phone'},
-      {n:'لپ‌تاپ ایسوس ۱۵ اینچ',p:48500000,d:8,g:'#1b2430,#5b6675',i:'laptop'},
-      {n:'کفش ورزشی مردانه',p:2150000,d:25,g:'#d6247f,#f5a300',i:'shirt'},
-      {n:'ساعت هوشمند',p:5400000,d:15,g:'#12b76a,#0099d6',i:'clock'},
-    ];
-    const P2=[
-      {n:'جاروبرقی هوشمند رباتیک',p:12900000,g:'#e07b00,#d6314f',i:'home'},
-      {n:'مبل راحتی ۳ نفره',p:18700000,d:10,g:'#8a6a2a,#c9a45c',i:'sofa'},
-      {n:'کتاب مجموعه داستان',p:480000,g:'#1f7a55,#12b76a',i:'book'},
-      {n:'ست لگو کودک',p:1350000,d:20,g:'#f5a300,#ef394e',i:'baby'},
-      {n:'پک مراقبت پوست',p:2750000,d:18,g:'#d6247f,#f79009',i:'heartpulse'},
-      {n:'بلیط تهران–مشهد',p:4800000,g:'#0099d6,#12b76a',i:'plane'},
-    ];
     return `<div class="page home">
-      <header class="dk-head">
-        <a class="dk-logo" href="#/home">اسنپ‌پی</a>
-        <a class="dk-search" href="${link('جستجو')}">${ic('search')}<span>جستجو در میان میلیون‌ها کالا</span></a>
-        <a class="icon-btn" href="#/barcode" aria-label="پرداخت حضوری با بارکد">${ic('barcode')}</a>
+      <header class="shop-head">
+        <h1>خرید</h1>
+        ${searchForm()}
+        <a class="scan-btn" href="#/barcode" aria-label="پرداخت حضوری با بارکد">${ic('barcode',22)}<span>پرداخت حضوری</span></a>
       </header>
-      <div class="dk-tabs">${['همه','موبایل','مد و پوشاک','لوازم خانگی','کالای دیجیتال','سفر','خوراک'].map((t,i)=>`<a class="${i?'':'on'}" href="${i?link(t):'#/home'}">${t}</a>`).join('')}</div>
 
-      <div class="sec" style="margin-top:10px"><div class="hero" id="hero">
-        ${slides.map(s=>`<a class="slide" href="${link(s[0])}" style="background:linear-gradient(120deg,${s[2]})">
-          <div><b>${s[0]}</b><span>${s[1]}</span><em>مشاهده</em></div>${ic(s[3],84)}</a>`).join('')}
-      </div><div class="dots" id="dots">${slides.map((_,i)=>`<i class="${i?'':'on'}"></i>`).join('')}</div></div>
+      <div class="shop-lead">
+        <section class="campaign" aria-labelledby="campaign-title">
+          <img src="assets/campaign-snapp-blue.webp" alt="" class="campaign-photo" fetchpriority="high">
+          <div class="campaign-copy">
+            <h2 id="campaign-title">الان بخر،<br>در ۴ قسط بپرداز</h2>
+            <p>از فروشگاه‌های طرف قرارداد</p>
+            <a href="#/browse/all">دیدن کالاها ${ic('left',18)}</a>
+          </div>
+        </section>
 
-      <a class="credit-strip" href="#/credit">
-        <span class="ic">${ic('wallet')}</span>
-        <span class="t"><small>اعتبار قابل استفاده شما</small><b>${money(18500000)} تومان</b></span>
-        <em>اعتبار من ${ic('left',14)}</em>
-      </a>
-
-      <div class="shorts">${short.map(c=>`<a href="${c[0]==='همه'?'#/categories':link(c[0])}"><span>${ic(c[1])}</span>${c[0]}</a>`).join('')}</div>
-
-      <div class="amazing">
-        <div class="am-h"><div class="am-t"><b>شگفت‌انگیز</b><span>اسنپ‌پی</span></div>
-          <div class="cd" id="cd"><i>۰۰</i>:<i>۰۰</i>:<i>۰۰</i></div>
-          <a href="${link('پیشنهاد شگفت‌انگیز')}">مشاهده همه ${ic('left',14)}</a></div>
-        <div class="hscroll">${P1.map(prod).join('')}</div>
+        <section class="home-wallet" aria-labelledby="home-wallet-title">
+          <div class="wallet-heading"><span class="wallet-icon">${ic('wallet',23)}</span><h2 id="home-wallet-title">اعتبار قابل استفاده</h2></div>
+          <div class="wallet-amount">${money(18500000)} <small>تومان</small></div>
+          <div class="wallet-actions">
+            <a href="#/credit">مدیریت اعتبار ${ic('left',16)}</a>
+            <a href="#/orders">اقساط و سفارش‌ها ${ic('left',16)}</a>
+          </div>
+        </section>
       </div>
 
-      <div class="sec"><div class="pair">
-        <a style="background:linear-gradient(135deg,#7a5af8,#5a3fd1)" href="${link('خرید در ۴ قسط')}"><b>پرداخت در ۴ قسط</b><span>بدون کارمزد</span>${ic('percent',54)}</a>
-        <a style="background:linear-gradient(135deg,#f79009,#d4650a)" href="${link('کش‌بک')}"><b>۱۰٪ بازگشت وجه</b><span>برای اولین خرید</span>${ic('gift',54)}</a>
-      </div></div>
+      <section class="shop-section shop-categories">
+        ${sectionHead('دسته‌بندی‌ها', '#/categories')}
+        ${categoryShortcuts()}
+      </section>
 
-      <div class="sec"><div class="sec-h"><h2>فروشگاه‌های پرطرفدار</h2><a href="#/categories">همه ${ic('left')}</a></div>
-        <div class="hscroll">${STORES.map(s=>`<a class="brand" href="${link(s.n)}">${logo(s)}<b>${s.n}</b><small>${s.d}</small></a>`).join('')}</div>
-      </div>
+      <section class="shop-section deals">
+        ${sectionHead('پیشنهادهای ویژه', '#/browse/deals')}
+        <div class="product-rail">${DEALS.map(p => productCard(p,true)).join('')}</div>
+      </section>
 
-      <div class="sec"><div class="sec-h"><h2>پیشنهاد برای شما</h2><a href="${link('پیشنهاد برای شما')}">بیشتر ${ic('left')}</a></div>
-        <div class="pgrid">${P2.map(prod).join('')}</div>
+      <section class="shop-section">
+        ${sectionHead('فروشگاه‌های پرطرفدار', '#/categories', 'دسته‌بندی فروشگاه‌ها')}
+        <div class="merchant-rail">${STORES.map((s,i) => `<a class="brand" href="#/merchant/${i}">${logo(s)}<span><b>${s.n}</b><small>${s.d}</small></span>${ic('left',16)}</a>`).join('')}</div>
+      </section>
+
+      <section class="shop-section">
+        ${sectionHead('پیشنهاد برای شما', '#/browse/all')}
+        <div class="pgrid">${CATALOG.slice(DEALS.length).map(p => productCard(p)).join('')}</div>
+      </section>
+    </div>`;
+  },
+
+  product(p){
+    return `<div class="page product-page">
+      ${appbar('جزئیات کالا',{back:true})}
+      <div class="product-detail">
+        <div class="pimg">${productImage(p,true)}</div>
+        <section>
+          <a class="text-link" href="#/merchant/${p.store}">${STORES[p.store].n} ${ic('left',16)}</a>
+          <h2>${p.n}</h2>
+          <div class="pp"><b>${money(p.p)}</b> <span>تومان</span></div>
+          <div class="installment-detail">${ic('card',23)}<div><b>پرداخت در ۴ قسط</b><span>هر قسط ${installment(p)} تومان</span></div></div>
+          <a class="btn" href="#/credit">مشاهده اعتبار من</a>
+          <p class="muted">کالا، تصویر و قیمت برای نمایش در نسخهٔ دمو هستند.</p>
+        </section>
       </div>
     </div>`;
   },
@@ -183,36 +229,37 @@ const pages = {
     const tabs=[['all','همه'],['online','آنلاین'],['store','حضوری'],['social','شبکه‌های اجتماعی']];
     const list=CATTREE[catTab]; if(catMain>=list.length) catMain=0;
     const cur=list[catMain];
+    const categoryKey = Object.keys(CD).find(key => CD[key] === cur);
     return `<div class="page catpage">
-      ${appbar('دسته‌بندی‌ها',{actions:`<a class="icon-btn" href="${link('جستجو')}">${ic('search')}</a>`})}
-      <div class="ctabs">${tabs.map(t=>`<button class="${t[0]===catTab?'on':''}" data-ctab="${t[0]}">${t[1]}</button>`).join('')}</div>
+      ${appbar('دسته‌بندی‌ها',{actions:`<a class="icon-btn" href="#/search" aria-label="جستجو">${ic('search')}</a>`})}
+      <div class="ctabs">${tabs.map(t=>`<button class="${t[0]===catTab?'on':''}" data-ctab="${t[0]}" aria-pressed="${t[0]===catTab}">${t[1]}</button>`).join('')}</div>
       <div class="split">
         <aside class="mains">${list.map((m,i)=>`
-          <button class="${i===catMain?'on':''}" data-cmain="${i}"><span>${ic(m.i)}</span>${m.n}</button>`).join('')}</aside>
-        <section class="subs" key="${catTab}-${catMain}">
-          <a class="subs-h" href="${link('همه '+cur.n)}"><b>${cur.n}</b><span>مشاهده همه ${ic('left',14)}</span></a>
+          <button class="${i===catMain?'on':''}" data-cmain="${i}" aria-pressed="${i===catMain}"><span>${ic(m.i)}</span>${m.n}</button>`).join('')}</aside>
+        <section class="subs">
+          <a class="subs-h" href="#/browse/${categoryKey}"><b>${cur.n}</b><span>مشاهده همه ${ic('left',14)}</span></a>
           <div class="sgrid">${cur.s.map((x,i)=>`
-            <a class="sub" href="${link(x)}"><span style="background:${cur.c[0]};color:${cur.c[1]}">${ic(cur.i)}</span>${x}</a>`).join('')}</div>
+            <a class="sub" href="#/browse/${categoryKey}/${encodeURIComponent(x)}"><span style="background:${cur.c[0]};color:${cur.c[1]}">${ic(cur.i)}</span>${x}</a>`).join('')}</div>
         </section>
       </div></div>`;
   },
 
   credit(){
     const CR=[
-      {k:'monthly',n:'اعتبار ماهانه',ic:'cal',rem:6200000,tot:10000000,g:'#00a6e6,#0073b0',c:'#0073b0',sub:'تمدید در ۱۵ آذر',
+      {k:'monthly',n:'اعتبار ماهانه',ic:'cal',rem:6200000,tot:10000000,c:'#0067b7',sub:'تمدید در ۱۵ آذر',
        m:[['clock','اقساط ماه جاری'],['doc','صورتحساب ماهانه'],['plus','افزایش سقف ماهانه']]},
-      {k:'payx',n:'اعتبار پرداخت در ۴ قسط',ic:'percent',rem:8300000,tot:12000000,g:'#7a5af8,#5a3fd1',c:'#5a3fd1',sub:'بدون کارمزد',
+      {k:'payx',n:'اعتبار پرداخت در ۴ قسط',ic:'percent',rem:8300000,tot:12000000,c:'#6441bf',sub:'بدون کارمزد',
        m:[['clock','اقساط پیش رو'],['store','فروشگاه‌های مجاز'],['doc','تاریخچه خرید']]},
-      {k:'wallet',n:'کیف پول',ic:'wallet',rem:4000000,tot:null,g:'#12b76a,#0b8a50',c:'#0b8a50',sub:'موجودی نقدی',
+      {k:'wallet',n:'کیف پول',ic:'wallet',rem:4000000,tot:null,c:'#08745e',sub:'موجودی نقدی',
        m:[['plus','افزایش موجودی'],['card','برداشت به حساب'],['doc','تراکنش‌های کیف پول']]},
-      {k:'card',n:'کارت اعتباری',ic:'card',rem:2100000,tot:8000000,g:'#f79009,#d4650a',c:'#d4650a',sub:'کارت ‎•••• ۴۲۱۸',
+      {k:'card',n:'کارت اعتباری',ic:'card',rem:2100000,tot:8000000,c:'#a24319',sub:'کارت ‎•••• ۴۲۱۸',
        m:[['shield','رمز و امنیت کارت'],['pin','محل‌های پذیرش'],['doc','صورتحساب کارت']]},
     ];
-    return `<div class="page">${appbar('اعتبار من',{actions:`<a class="icon-btn" href="${link('راهنمای اعتبار')}">${ic('help')}</a>`})}
+    return `<div class="page credit-page">${appbar('اعتبار من',{actions:`<a class="icon-btn" href="${link('راهنمای اعتبار')}">${ic('help')}</a>`})}
       <div class="sec" style="margin-top:4px">
         <div class="cwrap-list">${CR.map(c=>`
           <div class="cwrap" style="--cc:${c.c}">
-            <button class="ccard" data-toggle style="background:linear-gradient(135deg,${c.g})" aria-expanded="false">
+            <button class="ccard" data-toggle aria-expanded="false">
               <span class="cc-top"><span class="cc-ic">${ic(c.ic)}</span><span class="cc-n">${c.n}</span>
                 <span class="cc-chev">${ic('left',18)}</span></span>
               <span class="cc-l">${c.tot?'مانده اعتبار':'موجودی'}</span>
@@ -227,15 +274,8 @@ const pages = {
         </div>
       </div>
 
-      <div class="sec"><div class="sec-h"><h2>قسط بعدی</h2></div>
-        <div class="card" style="padding:14px">
-          <div style="display:flex;align-items:center;gap:10px">
-            <span class="item" style="padding:0;border:0;width:auto"><span class="ic">${ic('cal')}</span></span>
-            <div style="flex:1;line-height:1.5"><b>${money(1408000)} تومان</b><br><small style="color:var(--ink-2)">سررسید: ۵ آذر ۱۴۰۴ · دیجی‌کالا</small></div>
-            <span class="tag warn">۳ روز مانده</span>
-          </div>
-          <div style="margin-top:12px"><a class="btn" href="${link('پرداخت قسط')}">پرداخت قسط</a></div>
-        </div>
+      <div class="sec">
+        ${item('cal','اقساط و سررسیدها','مشاهده و پرداخت اقساط در بخش سفارش‌ها','#/orders')}
       </div>
 
       <div class="sec"><div class="sec-h"><h2>مدیریت اعتبار</h2></div>
@@ -252,19 +292,19 @@ const pages = {
   orders(){ return ordersPage(); },
 
   profile(){
-    return `<div class="page">${appbar('پروفایل')}
+    return `<div class="page profile-page">${appbar('پروفایل')}
       <a class="card pf" href="${link('ویرایش پروفایل')}">
         <span class="avatar">م</span>
         <div class="t"><b>مهدی مجیدزاده</b><br><small>${fa('09123456789')}</small></div>${ic('left',18)}
       </a>
-      <div class="sec"><div class="card list">
+      <div class="sec">${sectionHead('حساب من')}<div class="card list">
         ${item('user','اطلاعات حساب','',link('اطلاعات حساب'))}
         ${item('card','کارت‌های بانکی','۲ کارت',link('کارت‌های بانکی'))}
         ${item('pin','آدرس‌های من','',link('آدرس‌های من'))}
         ${item('heart','علاقه‌مندی‌ها','',link('علاقه‌مندی‌ها'))}
         ${item('users','دعوت از دوستان','هدیه ۵۰ هزار تومانی',link('دعوت از دوستان'))}
       </div></div>
-      <div class="sec"><div class="card list">
+      <div class="sec">${sectionHead('تنظیمات و پشتیبانی')}<div class="card list">
         ${item('bell','اعلان‌ها','',link('اعلان‌ها'))}
         ${item('shield','امنیت و رمز عبور','',link('امنیت و رمز عبور'))}
         ${item('chat','پشتیبانی','',link('پشتیبانی'))}
@@ -282,7 +322,7 @@ const pages = {
     return `<div class="page bc-page">${appbar('پرداخت حضوری',{back:true})}
       <div class="bc-in">
         <h2>این بارکد را به صندوقدار نشان دهید</h2>
-        <p>با اسکن بارکد زیر به‌دست صندوقدار، هزینهٔ خریدتان با اعتبار اسنپ‌پی پرداخت می‌شود.</p>
+        <p>این نمونه برای نمایش فرایند پرداخت حضوری است و قابلیت اسکن ندارد.</p>
         <div class="bc-warn">${ic('info',22)}<span>توجه داشته باشید بارکد را به جز صندوقدار در اختیار شخص دیگری قرار ندهید.</span></div>
         <div class="bc-code"><svg id="bc-svg" aria-label="بارکد پرداخت"></svg><div class="bc-num" id="bc-num"></div></div>
         <div class="bc-timer"><i id="bc-pie"></i><span><b id="bc-left"></b> تا ایجاد بارکد جدید</span></div>
@@ -302,29 +342,71 @@ const tabbar = document.getElementById('tabbar');
 const phone = document.getElementById('phone');
 tabbar.innerHTML = TABS.map(t=>`<a class="tab" data-tab="${t.id}" href="#/${t.id}">${ic(t.icon)}<span>${t.label}</span></a>`).join('');
 
+const normalizeSearch = (str) => str.toLowerCase().replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[\s\u200c\u200d-]+/g,'');
+const decodePart = (str = '') => {
+  try { return decodeURIComponent(str); }
+  catch { return ''; }
+};
+let bcT;
+
 function render(){
-  const parts=(location.hash.replace(/^#\/?/,'')||'home').split('/');
-  const route=parts[0];
+  const [route,part,detail] = (location.hash.replace(/^#\/?/,'') || 'home').split('/');
+  const id = decodePart(part);
+  const label = decodePart(detail);
+  let tab = route;
+  let markup;
   closeSheet(true);
-  if(route==='p'){
-    phone.classList.add('hide-tabs');
-    screen.innerHTML=pages.empty(decodeURIComponent(parts.slice(1).join('/')));
-  }else if(route==='barcode'){
-    phone.classList.add('hide-tabs');
-    screen.innerHTML=pages.barcode();
-  }else if(route==='order'){
-    phone.classList.add('hide-tabs');
-    screen.innerHTML=orderDetail(parts[1]);
+  if(route === 'p'){
+    markup = pages.empty(id);
+  }else if(route === 'order'){
+    tab = 'orders';
+    markup = orderDetail(id);
+  }else if(route === 'product'){
+    tab = 'home';
+    const product = CATALOG.find(p => p.id === id);
+    markup = product ? pages.product(product) : pages.empty('کالا');
+  }else if(route === 'browse'){
+    tab = 'categories';
+    const category = Object.hasOwn(CD,id) ? CD[id] : null;
+    const products = id === 'deals' ? DEALS : CATALOG.filter(p => !category || (p.category === id && (!label || p.label === label)));
+    const title = category ? (category.s.includes(label) ? label : category.n) : id === 'deals' ? 'پیشنهادهای ویژه' : 'همه کالاها';
+    markup = catalogPage(title,products);
+  }else if(route === 'merchant'){
+    tab = 'home';
+    const merchant = STORES[Number(id)];
+    markup = merchant ? catalogPage(merchant.n,CATALOG.filter(p => p.store === Number(id))) : pages.empty('فروشگاه');
+  }else if(route === 'search'){
+    tab = 'home';
+    const query = normalizeSearch(id);
+    const products = CATALOG.filter(p => normalizeSearch([p.n,p.label,CD[p.category].n,STORES[p.store].n].join(' ')).includes(query));
+    markup = catalogPage('جستجو',products,true);
+  }else if(route === 'order-search'){
+    tab = 'orders';
+    const query = normalizeSearch(id);
+    const result = ORDERS.filter(o => normalizeSearch(o.m + o.id).includes(query));
+    markup = `<div class="page order-search">${appbar('جستجوی سفارش',{back:true})}
+      ${searchForm('order-search','نام فروشگاه یا شماره سفارش')}
+      <div class="order-grid">${result.map(orderCard).join('') || '<div class="empty"><b>سفارشی پیدا نشد</b></div>'}</div>
+    </div>`;
   }else{
-    const r=pages[route]?route:'home';
-    phone.classList.remove('hide-tabs');
-    screen.innerHTML=pages[r]();
-    tabbar.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===r));
+    tab = TABS.some(t => t.id === route) || route === 'barcode' ? route : 'home';
+    markup = pages[tab]();
   }
-  screen.scrollTop=0;
-  startHome();
+  screen.innerHTML = markup;
+  const input = screen.querySelector('.catalog-page input, .order-search input');
+  if(input) input.value = id;
+  tabbar.querySelectorAll('.tab').forEach(t => {
+    const active = t.dataset.tab === tab;
+    t.classList.toggle('active',active);
+    if(active) t.setAttribute('aria-current','page');
+    else t.removeAttribute('aria-current');
+  });
+  screen.scrollTop = 0;
+  window.scrollTo(0,0);
+  clearInterval(bcT);
+  startBarcode();
 }
-let cdT,heroT,bcT;
+
 const BC_TTL=180;
 function newCode(){ return String(Math.floor(10000000+Math.random()*90000000)); }
 /* Draws a Code 128-style pattern from the digits (visual only, not a scannable encoding) */
@@ -350,24 +432,19 @@ function startBarcode(){
   };
   tick(); bcT=setInterval(tick,1000);
 }
-function startHome(){
-  clearInterval(cdT);clearInterval(heroT);clearInterval(bcT);
-  startBarcode();
-  const cd=document.getElementById('cd'),hero=document.getElementById('hero');
-  if(cd){
-    let left=5*3600+23*60+41;
-    const tick=()=>{const h=Math.floor(left/3600),m=Math.floor(left%3600/60),x=left%60;
-      cd.innerHTML=[h,m,x].map(v=>`<i>${fa(String(v).padStart(2,'0'))}</i>`).join(':');left=left>0?left-1:5*3600;};
-    tick();cdT=setInterval(tick,1000);
-  }
-  if(hero){
-    const dots=[...document.querySelectorAll('#dots i')];
-    const idx=()=>Math.round(Math.abs(hero.scrollLeft)/hero.clientWidth);
-    hero.addEventListener('scroll',()=>dots.forEach((d,i)=>d.classList.toggle('on',i===idx())),{passive:true});
-    heroT=setInterval(()=>{const n=(idx()+1)%dots.length;hero.scrollTo({left:-n*hero.clientWidth,behavior:'smooth'})},4000);
-  }
-}
+screen.addEventListener('submit',e=>{
+  const form = e.target.closest('[data-search]');
+  if(!form) return;
+  e.preventDefault();
+  const query = new FormData(form).get('q').trim();
+  location.hash = `#/${form.dataset.search}/${encodeURIComponent(query)}`;
+});
 screen.addEventListener('click',e=>{
+  if(e.target.closest('[data-back]')){
+    if(routeDepth > 0) history.back();
+    else location.hash = '#/home';
+    return;
+  }
   const t=e.target.closest('[data-toggle]');
   if(t){
     const w=t.parentElement, open=!w.classList.contains('open');
@@ -376,9 +453,21 @@ screen.addEventListener('click',e=>{
     return;
   }
   const ct=e.target.closest('[data-ctab]'), cm=e.target.closest('[data-cmain]');
-  if(ct){catTab=ct.dataset.ctab;catMain=0;render();return}
-  if(cm){catMain=+cm.dataset.cmain;render();return}
+  if(ct || cm){
+    const scrollY = window.scrollY;
+    if(ct){catTab=ct.dataset.ctab;catMain=0;}
+    else catMain=+cm.dataset.cmain;
+    render();
+    window.scrollTo(0,scrollY);
+    screen.querySelector(ct ? '.ctabs .on' : '.mains .on')?.focus({preventScroll:true});
+  }
 });
 phone.addEventListener('click',ordersClick);
-addEventListener('hashchange',render);
+let routeDepth = history.state?.snappDepth ?? 0;
+history.replaceState({snappDepth:routeDepth},'');
+addEventListener('hashchange',()=>{
+  routeDepth = history.state?.snappDepth ?? routeDepth + 1;
+  history.replaceState({snappDepth:routeDepth},'');
+  render();
+});
 render();

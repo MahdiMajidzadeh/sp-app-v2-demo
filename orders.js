@@ -89,7 +89,7 @@ function ordersPage(){
     <div class="rp">
       <small>اقساط ${MONTHS[NEXT_MONTH]} ماه</small>
       <div class="amt">${money(dueSum)}<span>تومان</span></div>
-      <div class="sub">${fa(due.length)} قسط از ${fa(nOrders)} سفارش · اولین سررسید ${jd(due[0].due)}</div>
+      <div class="sub">${due.length ? `${fa(due.length)} قسط از ${fa(nOrders)} سفارش · اولین سررسید ${jd(due[0].due)}` : 'قسطی برای این ماه ندارید.'}</div>
       ${late.length?`<div class="rp-late">${ic('info',16)}<span>معوق: <b>${money(lateSum)}</b> + جریمه دیرکرد <b>${money(fine)}</b> تومان</span></div>`:''}
       <div class="btns">
         <button class="b1" data-act="pay">پرداخت اقساط</button>
@@ -97,14 +97,14 @@ function ordersPage(){
       </div>
     </div>`;
   const list=filtered(), active=Object.values(OF).filter(v=>v!=null).length;
-  return `<div class="page">${appbar('سفارش‌ها',{actions:`<a class="icon-btn" href="${link('جستجوی سفارش')}">${ic('search')}</a>`})}
+  return `<div class="page orders-page">${appbar('سفارش‌ها',{actions:`<a class="icon-btn" href="#/order-search" aria-label="جستجوی سفارش">${ic('search')}</a>`})}
     <div class="sec" style="margin-top:0">${card}</div>
     <div class="fchips">
       ${FILTERS.map(f=>`<button class="fchip ${OF[f.k]!=null?'on':''}" data-act="filter" data-k="${f.k}">${fLabel(f)}${ic('down',14)}</button>`).join('')}
     </div>
     <div class="sec" style="margin-top:12px">
       <div class="lh"><b>${active?'نتایج فیلتر':'همه سفارش‌ها'}</b><span>${fa(list.length)} سفارش${active?` · <button data-act="clear">حذف فیلترها</button>`:''}</span></div>
-      ${list.length?list.map(orderCard).join(''):`<div class="empty" style="padding:50px 20px"><div class="ic">${ic('box')}</div><b>سفارشی پیدا نشد</b><span>فیلترها را تغییر دهید.</span></div>`}
+      ${list.length ? `<div class="order-grid">${list.map(orderCard).join('')}</div>` : `<div class="empty"><div class="ic">${ic('box',26)}</div><b>سفارشی پیدا نشد</b><span>فیلترها را تغییر دهید.</span></div>`}
     </div></div>`;
 }
 
@@ -145,24 +145,66 @@ function orderDetail(id){
           <div class="t"><b>قسط ${['اول','دوم','سوم','چهارم'][k]||fa(k+1)}</b><small>${jdFull(x[0])}</small></div>
           <div class="a">${money(x[1])}<small>${x[2]?'پرداخت شده':late?`معوق · جریمه ${money(fineOf(x[1],x[0]))}`:'پرداخت نشده'}</small></div></div>`;}).join('')}
       </div></div>
-      ${f.unpaid.length?`<div class="sec"><button class="btn" data-act="pay" data-order="${o.id}">پرداخت قسط ${f.overdue.length?'معوق':'بعدی'}</button></div>`:''}`}
+      ${payables().some(x=>x.o===o)?`<div class="sec"><button class="btn" data-act="pay" data-order="${o.id}">پرداخت اقساط</button></div>`:''}`}
     <div class="sec"><a class="btn ghost" href="${link('پشتیبانی سفارش')}">${ic('chat',18)} پشتیبانی سفارش</a></div>
   </div>`;
 }
 
 /* ---------- bottom sheets ---------- */
 let sheetState=null;
+let sheetTrigger=null;
 function openSheet(html){
   closeSheet(true);
+  sheetTrigger = document.activeElement;
   const w=document.createElement('div'); w.className='sheet-wrap'; w.id='sheet';
-  w.innerHTML=`<div class="ov" data-act="close"></div><div class="sheet" role="dialog" aria-modal="true"><i class="grab"></i><div id="sheet-body">${html}</div></div>`;
-  phone.appendChild(w); requestAnimationFrame(()=>w.classList.add('show'));
+  w.innerHTML=`<div class="ov" data-act="close"></div><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1"><i class="grab"></i><div id="sheet-body">${html}</div></div>`;
+  phone.appendChild(w);
+  w.querySelector('h3').id = 'sheet-title';
+  document.body.classList.add('sheet-open');
+  [...phone.children].filter(child => child !== w).forEach(child => child.inert = true);
+  w.addEventListener('keydown',e=>{
+    if(e.key === 'Escape'){
+      e.preventDefault();
+      closeSheet();
+    }else if(e.key === 'Tab'){
+      const buttons = [...w.querySelectorAll('button:not(:disabled)')];
+      const edge = e.shiftKey ? buttons.at(-1) : buttons[0];
+      if(document.activeElement === (e.shiftKey ? buttons[0] : buttons.at(-1)) || document.activeElement === w.querySelector('.sheet')){
+        e.preventDefault();
+        edge?.focus();
+      }
+    }
+  });
+  requestAnimationFrame(()=>{
+    if(!w.isConnected) return;
+    w.classList.add('show');
+    w.querySelector('.sheet').focus({preventScroll:true});
+  });
 }
-function setSheet(html){ const b=document.getElementById('sheet-body'); if(b) b.innerHTML=html; }
+function setSheet(html){
+  const body = document.getElementById('sheet-body');
+  const key = document.activeElement?.dataset.key;
+  body.innerHTML = html;
+  body.querySelector('h3').id = 'sheet-title';
+  const target = key && [...body.querySelectorAll('[data-key]')].find(row => row.dataset.key === key);
+  (target || body.closest('.sheet')).focus({preventScroll:true});
+}
 function closeSheet(now){
   const w=document.getElementById('sheet'); if(!w) return;
-  if(now){w.remove();return}
-  w.classList.remove('show'); setTimeout(()=>w.remove(),250); sheetState=null;
+  const shouldRefresh = !now && sheetState?.step === 'done';
+  w.remove();
+  document.body.classList.remove('sheet-open');
+  [...phone.children].forEach(child => child.inert = false);
+  if(shouldRefresh){
+    const scrollY = window.scrollY;
+    render();
+    window.scrollTo(0,scrollY);
+    screen.querySelector('h1')?.focus({preventScroll:true});
+  }else if(!now){
+    sheetTrigger?.focus({preventScroll:true});
+  }
+  sheetState = null;
+  sheetTrigger = null;
 }
 
 function filterSheet(k){
@@ -178,17 +220,17 @@ function paySheet(){
   const items=s.order?all.filter(x=>x.o.id===s.order):all;
   const sum=list=>list.reduce((t,x)=>t+x.amt+x.fine,0);
   if(s.step==='done') return `<div class="done"><span class="ic">${ic('check',34)}</span>
-    <h3>پرداخت انجام شد</h3><p>${money(s.paid)} تومان با موفقیت پرداخت شد.<br><small>(نسخهٔ دمو؛ پرداخت واقعی انجام نمی‌شود)</small></p>
+    <h3>پرداخت آزمایشی ثبت شد</h3><p>${money(s.paid)} تومان در سفارش‌های این دمو ثبت شد.</p>
     <button class="btn" data-act="close">بازگشت</button></div>`;
   if(s.step==='choose'){
-    return `<h3>پرداخت اقساط</h3><p class="muted">می‌خواهید همه اقساط را پرداخت کنید یا فقط چند مورد را انتخاب کنید؟</p>
+    return `<h3>پرداخت اقساط</h3><p class="muted">در نسخهٔ دمو می‌توانید همه یا چند قسط را به‌صورت آزمایشی پرداخت کنید.</p>
       <button class="choice" data-act="payall"><span class="ic">${ic('wallet')}</span><span class="t"><b>پرداخت همه</b><small>${fa(items.length)} قسط${items.some(x=>x.late)?' + جریمه دیرکرد':''}</small></span><b>${money(sum(items))}</b></button>
       <button class="choice" data-act="payselect"><span class="ic">${ic('receipt')}</span><span class="t"><b>انتخاب اقساط</b><small>اقساط دلخواه را انتخاب کنید</small></span>${ic('left',18)}</button>`;
   }
   const sel=items.filter(x=>s.sel.has(x.key)), total=sum(sel);
   return `<div class="sh-h"><button class="icon-btn sm" data-act="back" aria-label="بازگشت">${ic('right')}</button><h3>انتخاب اقساط</h3></div>
     <div class="plist">${items.map(x=>`
-      <button class="pi-row ${s.sel.has(x.key)?'on':''}" data-act="tog" data-key="${x.key}">
+      <button class="pi-row ${s.sel.has(x.key)?'on':''}" data-act="tog" data-key="${x.key}" aria-pressed="${s.sel.has(x.key)}">
         <span class="cb">${ic('check',12)}</span>
         <span class="logo" style="background:${x.o.c}">${x.o.l}</span>
         <span class="t"><b>${x.o.m} · قسط ${fa(x.k+1)} از ${fa(x.o.i.length)}</b><small>${x.late?`<em>معوق · جریمه ${money(x.fine)}</em>`:jd(x.due)}</small></span>
@@ -197,15 +239,24 @@ function paySheet(){
     <button class="btn" data-act="confirm" ${sel.length?'':'disabled'}>${sel.length?`پرداخت ${money(total)} تومان`:'قسطی انتخاب نشده'}</button>`;
 }
 function startPay(order){
+  closeSheet(true);
   sheetState={step:order?'select':'choose',order,sel:new Set()};
   if(order) payables().filter(x=>x.o.id===order).forEach(x=>sheetState.sel.add(x.key));
   openSheet(paySheet());
 }
 
+function completeDemoPayment(items){
+  if(!items.length) return;
+  sheetState.paid = items.reduce((total,x) => total + x.amt + x.fine,0);
+  items.forEach(x => x.o.i[x.k][2] = 1);
+  sheetState.step = 'done';
+  setSheet(paySheet());
+}
+
 /* ---------- click handling (returns true when handled) ---------- */
 function ordersClick(e){
   const a=e.target.closest('[data-act]'); if(!a) return false;
-  const act=a.dataset.act, rerender=()=>{const y=screen.scrollTop; render(); screen.scrollTop=y;};
+  const act=a.dataset.act, rerender=()=>{const y=window.scrollY; render(); window.scrollTo(0,y);};
   switch(act){
     case 'pay': startPay(a.dataset.order); break;
     case 'repayfilter': OF.repay = +OF.repay===NEXT_MONTH ? null : NEXT_MONTH; rerender(); break;
@@ -213,11 +264,11 @@ function ordersClick(e){
     case 'setf': OF[a.dataset.k] = a.dataset.v===''?null:a.dataset.v; closeSheet(); rerender(); break;
     case 'clear': Object.keys(OF).forEach(k=>OF[k]=null); rerender(); break;
     case 'close': closeSheet(); break;
-    case 'payall': { const items=payables(); sheetState.step='done'; sheetState.paid=items.reduce((t,x)=>t+x.amt+x.fine,0); setSheet(paySheet()); break; }
+    case 'payall': completeDemoPayment(payables()); break;
     case 'payselect': sheetState.step='select'; payables().forEach(x=>sheetState.sel.add(x.key)); setSheet(paySheet()); break;
     case 'back': sheetState.step='choose'; sheetState.sel.clear(); setSheet(paySheet()); break;
     case 'tog': { const k=a.dataset.key; sheetState.sel.has(k)?sheetState.sel.delete(k):sheetState.sel.add(k); setSheet(paySheet()); break; }
-    case 'confirm': { const items=payables().filter(x=>sheetState.sel.has(x.key)); sheetState.step='done'; sheetState.paid=items.reduce((t,x)=>t+x.amt+x.fine,0); setSheet(paySheet()); break; }
+    case 'confirm': completeDemoPayment(payables().filter(x=>sheetState.sel.has(x.key))); break;
     default: return false;
   }
   e.preventDefault(); return true;
